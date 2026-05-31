@@ -223,9 +223,6 @@ fun IntStepper(
     }
 }
 
-private fun Modifier.widthIn(min: androidx.compose.ui.unit.Dp): Modifier =
-    this.then(androidx.compose.ui.Modifier.widthIn(min = min))
-
 // ---------------------------------------------------------------------------
 // StatusBadge
 // ---------------------------------------------------------------------------

@@ -1,19 +1,57 @@
-plugins {
-    // Apply the shared build logic from a convention plugin.
-    // The shared code is located in `buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts`.
-    id("buildsrc.convention.kotlin-jvm")
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-    // Apply the Application plugin to add support for building an executable JVM application.
-    application
+// :app — Compose Multiplatform for Desktop GUI. The ONLY entry point of the product (no CLI).
+// All business logic lives in :core; this module is presentation + wiring only.
+
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose)
+    alias(libs.plugins.compose.compiler)
 }
 
 dependencies {
-    // Project "app" depends on project "utils". (Project paths are separated with ":", so ":utils" refers to the top-level "utils" project.)
-    implementation(project(":utils"))
+    implementation(project(":core"))
+
+    // Compose Desktop for the current OS (dev/build host). The shipped artifact targets Windows.
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+
+    implementation(libs.kotlinx.coroutines.core)
+    // Dispatchers.Swing — bridges coroutines to the Compose/AWT UI thread.
+    implementation(libs.kotlinx.coroutines.swing)
 }
 
-application {
-    // Define the Fully Qualified Name for the application main class
-    // (Note that Kotlin compiles `App.kt` to a class with FQN `com.example.app.AppKt`.)
-    mainClass = "io.aequicor.app.AppKt"
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_21
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+compose.desktop {
+    application {
+        mainClass = "dev.claudevm.app.MainKt"
+
+        nativeDistributions {
+            // Primary platform is Windows -> .msi and .exe. Dmg/Deb kept for dev convenience.
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb)
+            packageName = "ClaudeVM"
+            packageVersion = "1.0.0"
+            description = "Fleet manager for isolated Claude worker VMs (Hyper-V)"
+            vendor = "ClaudeVM"
+
+            windows {
+                // Stable upgrade UUID so .msi upgrades replace rather than duplicate installs.
+                upgradeUuid = "8f4d2a1e-6b3c-4a9d-9e2f-1c7b5a3d8e60"
+                menu = true
+                shortcut = true
+            }
+        }
+    }
 }

@@ -1,22 +1,44 @@
-# Version catalog is a central place for you to declare and version dependencies
-# https://docs.gradle.org/current/userguide/platforms.html#sub:version-catalog
-# https://docs.gradle.org/current/userguide/platforms.html#sub::toml-dependencies-format
+# Version catalog — single source of truth for dependency + plugin versions.
+# Referenced from module build files as libs.* / libs.plugins.*
 
 [versions]
+# Pinned to match this machine's toolchain (JDK 25, Gradle 9.2.0). Kotlin 2.x bundles the Compose
+# compiler plugin (org.jetbrains.kotlin.plugin.compose), so it always matches the Kotlin version.
 kotlin = "2.3.0"
-kotlinxDatetime = "0.7.1"
-kotlinxSerializationJSON = "1.9.0"
-kotlinxCoroutines = "1.10.2"
+# Compose Multiplatform for Desktop (runtime libs + packaging plugin).
+# COMPAT NOTE: CMP releases track Kotlin. Kotlin 2.3.0 is very new; if the CMP Gradle plugin warns
+# about an unsupported Kotlin version, bump this to the CMP release that targets Kotlin 2.3.x.
+# The compose *compiler* is the Kotlin-bundled one above, so a version warning here is usually benign.
+compose = "1.9.0"
+coroutines = "1.10.2"
+serialization = "1.9.0"
+# Pure-Kotlin TOML (de)serializer built on kotlinx-serialization — used for human-editable config.
+ktoml = "0.5.2"
+junit = "5.11.4"
+junitPlatform = "1.11.4"
 
 [libraries]
-kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
-kotlinxDatetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinxDatetime" }
-kotlinxSerialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJSON" }
-kotlinxCoroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+# --- Coroutines: parallel fleet orchestration + UI streaming ---
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+# Swing dispatcher (Dispatchers.Swing) — Compose Desktop runs on the AWT/Swing event thread.
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 
-# Libraries can be bundled together for easier import
-[bundles]
-kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines"]
+# --- Serialization: state.json (workflow runner) ---
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+
+# --- TOML config (config.toml) ---
+ktoml-core = { module = "com.akuleshov7:ktoml-core", version.ref = "ktoml" }
+ktoml-file = { module = "com.akuleshov7:ktoml-file", version.ref = "ktoml" }
+
+# --- Test ---
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junitPlatform" }
 
 [plugins]
-kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+# Compose Multiplatform Gradle plugin (application packaging, resources, etc.)
+compose = { id = "org.jetbrains.compose", version.ref = "compose" }
+# Compose compiler plugin (shipped with Kotlin since 2.0).
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

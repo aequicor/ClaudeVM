@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ClaudeVM - Guide / Руководство</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <div class="brand">
+          <span class="brand-name">ClaudeVM</span>
+          <span class="brand-tagline" id="tagline"></span>
+        </div>
+        <div
+          class="lang-toggle"
+          role="group"
+          aria-label="Language / Язык"
+          id="lang-toggle"
+        >
+          <button type="button" data-lang="ru" aria-pressed="false">RU</button>
+          <button type="button" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="layout">
+      <nav class="sidebar" aria-label="On this page" id="sidebar"></nav>
+      <main class="content" id="content"></main>
+    </div>
+
+    <footer class="site-footer">
+      <div class="site-footer-inner" id="footer"></div>
+    </footer>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var STORAGE_KEY = "claudevm-docs-lang";
+        var DEFAULT_LANG = "ru";
+
+        // Small interface strings. Plain and short, both languages.
+        var STRINGS = {
+          ru: {
+            tagline: "Запуск нескольких помощников Claude на одном проекте",
+            menuTitle: "На этой странице",
+            menuToggle: "На этой странице",
+            footerText: "Руководство по ClaudeVM.",
+            footerLinkLabel: "Репозиторий проекта",
+            loadErrorTitle: "Не удалось загрузить страницу.",
+            loadErrorBody:
+              "Откройте сайт по веб-адресу (GitHub Pages) или через локальный веб-сервер. Если открыть файл напрямую с диска, браузер не разрешает загрузку текста страницы.",
+          },
+          en: {
+            tagline: "Run several Claude assistants on one project at once",
+            menuTitle: "On this page",
+            menuToggle: "On this page",
+            footerText: "The ClaudeVM guide.",
+            footerLinkLabel: "Project repository",
+            loadErrorTitle: "The page could not load.",
+            loadErrorBody:
+              "Open this site through a web address (GitHub Pages) or a local web server. When you open the file straight from disk, the browser will not let it load the page text.",
+          },
+        };
+
+        // Link to the project repository. The owner can edit this.
+        var REPO_URL = "../";
+
+        var content = document.getElementById("content");
+        var sidebar = document.getElementById("sidebar");
+        var tagline = document.getElementById("tagline");
+        var footer = document.getElementById("footer");
+        var toggle = document.getElementById("lang-toggle");
+
+        function getLang() {
+          var saved;
+          try {
+            saved = localStorage.getItem(STORAGE_KEY);
+          } catch (e) {
+            saved = null;
+          }
+          return saved === "en" || saved === "ru" ? saved : DEFAULT_LANG;
+        }
+
+        function saveLang(lang) {
+          try {
+            localStorage.setItem(STORAGE_KEY, lang);
+          } catch (e) {
+            /* storage may be blocked; ignore */
+          }
+        }
+
+        // Turn heading text into an id: lowercase, words joined by hyphens.
+        // Handles Latin and Cyrillic; falls back to "section" when empty.
+        function slugify(text) {
+          var base = text
+            .toLowerCase()
+            .replace(/['".,:;!?()/\\]/g, "")
+            .replace(/[^a-z0-9Ѐ-ӿ]+/g, "-")
+            .replace(/^-+|-+$/g, "");
+          return base || "section";
+        }
+
+        function uniqueId(base, used) {
+          var id = base;
+          var n = 2;
+          while (used[id]) {
+            id = base + "-" + n;
+            n++;
+          }
+          used[id] = true;
+          return id;
+        }
+
+        function setInterfaceStrings(lang) {
+          var s = STRINGS[lang];
+          tagline.textContent = s.tagline;
+          buildFooter(s);
+        }
+
+        function buildFooter(s) {
+          footer.textContent = "";
+          var span = document.createElement("span");
+          span.textContent = s.footerText + " ";
+          var link = document.createElement("a");
+          link.href = REPO_URL;
+          link.textContent = s.footerLinkLabel;
+          footer.appendChild(span);
+          footer.appendChild(link);
+        }
+
+        function updateToggle(lang) {
+          var buttons = toggle.querySelectorAll("button");
+          for (var i = 0; i < buttons.length; i++) {
+            var active = buttons[i].getAttribute("data-lang") === lang;
+            buttons[i].setAttribute("aria-pressed", active ? "true" : "false");
+          }
+        }
+
+        function showError(lang) {
+          var s = STRINGS[lang];
+          sidebar.textContent = "";
+          content.textContent = "";
+          var box = document.createElement("div");
+          box.className = "doc-message";
+          var h = document.createElement("p");
+          var strong = document.createElement("strong");
+          strong.textContent = s.loadErrorTitle;
+          h.appendChild(strong);
+          var p = document.createElement("p");
+          p.textContent = s.loadErrorBody;
+          box.appendChild(h);
+          box.appendChild(p);
+          content.appendChild(box);
+        }
+
+        // Build the side menu from the h2 headings, nesting h3 under each.
+        function buildMenu(lang) {
+          var s = STRINGS[lang];
+          sidebar.textContent = "";
+
+          var headings = content.querySelectorAll("h2, h3");
+          if (!headings.length) {
+            return;
+          }
+
+          var used = {};
+          for (var i = 0; i < headings.length; i++) {
+            var h = headings[i];
+            if (!h.id) {
+              h.id = uniqueId(slugify(h.textContent || ""), used);
+            } else {
+              used[h.id] = true;
+            }
+          }
+
+          // Title (becomes a foldable summary on narrow screens via CSS).
+          var details = document.createElement("details");
+          details.open = true;
+          var summary = document.createElement("summary");
+          summary.className = "sidebar-title";
+          summary.textContent = s.menuTitle;
+          details.appendChild(summary);
+
+          var topList = document.createElement("ul");
+          topList.className = "toc";
+          var currentSub = null;
+
+          for (var j = 0; j < headings.length; j++) {
+            var heading = headings[j];
+            var item = document.createElement("li");
+            var a = document.createElement("a");
+            a.href = "#" + heading.id;
+            a.textContent = heading.textContent;
+            a.setAttribute("data-target", heading.id);
+            item.appendChild(a);
+
+            if (heading.tagName === "H2") {
+              topList.appendChild(item);
+              currentSub = document.createElement("ul");
+              currentSub.className = "toc-sub";
+              item.appendChild(currentSub);
+            } else if (currentSub) {
+              currentSub.appendChild(item);
+            } else {
+              topList.appendChild(item);
+            }
+          }
+
+          details.appendChild(topList);
+          sidebar.appendChild(details);
+        }
+
+        function loadLang(lang) {
+          var url = lang === "en" ? "content_en.html" : "content_ru.html";
+
+          return fetch(url, { cache: "no-cache" })
+            .then(function (resp) {
+              if (!resp.ok) {
+                throw new Error("HTTP " + resp.status);
+              }
+              return resp.text();
+            })
+            .then(function (html) {
+              content.innerHTML = html;
+              buildMenu(lang);
+            })
+            .catch(function () {
+              // Most often this is a file:// open, where fetch is blocked.
+              showError(lang);
+            });
+        }
+
+        function setLang(lang) {
+          document.documentElement.lang = lang;
+          updateToggle(lang);
+          setInterfaceStrings(lang);
+          return loadLang(lang);
+        }
+
+        toggle.addEventListener("click", function (event) {
+          var btn = event.target.closest("button[data-lang]");
+          if (!btn) {
+            return;
+          }
+          var lang = btn.getAttribute("data-lang");
+          if (lang === document.documentElement.lang) {
+            return;
+          }
+          saveLang(lang);
+          setLang(lang);
+        });
+
+        setLang(getLang());
+      })();
+    </script>
+  </body>
+</html>

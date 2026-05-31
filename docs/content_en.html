@@ -1,0 +1,162 @@
+<section>
+  <h2>What ClaudeVM is and what it does</h2>
+  <p>ClaudeVM is a Windows desktop app. On your own computer it builds several separate Windows machines that run inside your computer. Each one is a virtual machine: a second computer that lives as files on your disk and shows up in its own window with a full Windows screen. Claude Code, Claude Desktop, Git and the GitHub tools are already installed on each one.</p>
+  <p>The point is to run several copies of the Claude assistant on the same project at the same time. Each copy works in its own walled-off machine, on its own Git branch. A branch is a separate line of changes to your code, so the copies do not step on each other.</p>
+  <p>You can use this to split one job across the machines, or to try a few different approaches to the same job at once and keep the one you like. Your real desktop is left alone the whole time.</p>
+  <p>ClaudeVM prepares one base machine first. The worker machines are quick, light copies of that base, so they do not eat much disk space. Each worker still uses real memory and processor power while it runs, so the number you start is limited by your hardware.</p>
+</section>
+
+<section>
+  <h2>What you need before you start</h2>
+  <p>Check this list before you install anything. If you are missing an item, fix that first.</p>
+  <table>
+    <thead>
+      <tr><th>What</th><th>Why you need it</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Windows 10 or 11, Pro, Enterprise or Education edition</td><td>These editions include Hyper-V, the virtual-machine feature ClaudeVM uses. Windows Home does not have it. See the note below for the Home workaround.</td></tr>
+      <tr><td>Virtualization turned on in the firmware (BIOS/UEFI)</td><td>The firmware is the small setup screen your computer shows before Windows starts. Virtual machines will not run unless this switch is on.</td></tr>
+      <tr><td>Enough memory, processor and disk for three or more Windows machines at once</td><td>Each machine runs a real copy of Windows. Three of them at the same time need a good deal of memory and a fast processor.</td></tr>
+      <tr><td>A Claude Pro or Max subscription</td><td>You sign in with this account inside each machine. There is no API key.</td></tr>
+      <tr><td>A GitHub account</td><td>Your project lives on GitHub, and each machine reads from and writes to it.</td></tr>
+      <tr><td>Java (JDK 25)</td><td>Only if you run ClaudeVM from source code. If you use a packaged version, you do not need this.</td></tr>
+    </tbody>
+  </table>
+  <p>If you have Windows Home, there is a fallback that uses VirtualBox instead of Hyper-V. VirtualBox is a free program that also runs virtual machines. Note one rule: VirtualBox and Hyper-V cannot both run at the same time on the same computer. Pick one.</p>
+</section>
+
+<section>
+  <h2>Install the app</h2>
+  <p>Follow these steps in order.</p>
+  <ol>
+    <li>Turn on virtualization in your firmware if it is not on already. Restart the computer, open the firmware setup screen (often by pressing a key like Del, F2 or F10 right after you power on), find the virtualization setting, switch it on, and save.</li>
+    <li>Make sure Hyper-V is available. On Windows Pro, Enterprise or Education you can turn it on under Windows features. On Windows Home, install VirtualBox instead.</li>
+    <li>Get ClaudeVM. Either download a packaged version, or, if you want to run it from source, install Java (JDK 25) and start it with the project's run command.</li>
+    <li>Start ClaudeVM. The first time it opens, it goes to the Settings screen so you can set everything up.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Set it up</h2>
+  <p>All of the setup happens on the Settings screen. Go through it field by field. When you are done, run the built-in checks and save.</p>
+  <table>
+    <thead>
+      <tr><th>Field</th><th>What to put there</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Hypervisor</td><td>The engine that runs the machines. Choose <code>Hyper-V</code> on Windows Pro, Enterprise or Education. Choose VirtualBox only if you are on Windows Home.</td></tr>
+      <tr><td>Windows install image (ISO)</td><td>Point this to a Windows install file on your disk. An ISO is a single file that holds a full Windows installer. ClaudeVM uses it to build the base machine.</td></tr>
+      <tr><td>Working folder</td><td>Choose a folder where ClaudeVM keeps its files: the base machine, the worker machines and their save points. Pick a drive with room to spare.</td></tr>
+      <tr><td>Project Git address</td><td>Paste the Git address of your project on GitHub. This is the link you would use to clone the project. ClaudeVM copies the project into each machine from here.</td></tr>
+      <tr><td>Number of machines</td><td>How many worker machines to create. Set at least three. More machines need more memory and processor.</td></tr>
+      <tr><td>Memory per machine</td><td>How much memory each worker gets. Add it up across all machines and stay within what your computer has.</td></tr>
+      <tr><td>Processors per machine</td><td>How many processor cores each worker gets.</td></tr>
+      <tr><td>Disk per machine</td><td>The disk size for each worker. The workers are light copies of the base, so they start small and grow only as needed.</td></tr>
+      <tr><td>Network mode</td><td>How the machines reach the network. The default is usually fine. Each machine needs internet to reach Claude and GitHub.</td></tr>
+    </tbody>
+  </table>
+  <p>When the fields are filled in, run the built-in checks. They confirm that the hypervisor is ready, the ISO is found and the folder is writable. Fix anything the checks flag, then save.</p>
+</section>
+
+<section>
+  <h2>Build the base machine</h2>
+  <p>The base machine is the one good Windows machine that all the workers copy from. It is sometimes called the golden image. You build it once. Some of the work is automatic, and some you do by hand.</p>
+  <p>Press the build button. ClaudeVM does the automatic parts: it creates the machine and starts it from your Windows ISO. Then it shows a checklist of the steps you have to do yourself.</p>
+  <h3>Manual steps</h3>
+  <ol>
+    <li>Install Windows inside the machine. Click through the Windows installer in the machine's window the same way you would on a new computer. If you have an answer file, a small file that fills in the installer's questions for you, you can use it instead to skip the clicking.</li>
+    <li>Sign in to Claude Desktop with your own Claude account.</li>
+    <li>Sign in to Claude Code with the same account.</li>
+    <li>Turn on computer use in Claude Desktop settings. Computer use lets Claude control the machine's screen, mouse and keyboard.</li>
+  </ol>
+  <p>The app keeps this checklist in front of you and marks each step as you finish it. When every step is done, the base machine is ready and you can create your fleet.</p>
+</section>
+
+<section>
+  <h2>Create your fleet of machines</h2>
+  <p>The fleet is your set of worker machines. With the base machine ready, making the fleet is one step.</p>
+  <ol>
+    <li>Press <code>Create fleet</code>.</li>
+    <li>ClaudeVM builds the worker machines at the same time, as light copies of the base. This is quick because the workers share most of their files with the base.</li>
+    <li>It copies your project into each machine and puts each one on its own branch. The branches are named in order, like <code>fleet/worker-1</code>, <code>fleet/worker-2</code>, and so on.</li>
+  </ol>
+  <p>When this finishes, every machine holds the same project, each on a separate branch, ready for work.</p>
+</section>
+
+<section>
+  <h2>Give the machines a task</h2>
+  <p>You hand out work on the Tasks screen.</p>
+  <ol>
+    <li>Type your task in plain words. Describe what you want done, the way you would tell a person.</li>
+    <li>Send it to all machines at once, or pick one machine and send it there.</li>
+    <li>ClaudeVM runs Claude in the background on each machine. It uses the non-interactive command <code>claude -p</code>, which means Claude does the work on its own without you typing back and forth.</li>
+    <li>Watch the progress and logs for each machine on the screen. The logs show you what each one is doing.</li>
+    <li>When a machine finishes, ClaudeVM can save its work and upload it to that machine's branch, so the result is safe on GitHub.</li>
+  </ol>
+  <p>Because each machine works on its own branch, you end up with one result per machine that you can look at side by side later.</p>
+</section>
+
+<section>
+  <h2>Open a machine and work on it by hand</h2>
+  <p>Sometimes you want to step inside a machine yourself: to sign in, to check something, or to do a step Claude cannot. You have two ways in.</p>
+  <ul>
+    <li>Open the machine's screen with Remote Desktop. Remote Desktop, often shortened to RDP, opens the machine's full Windows screen in a window so you can use its mouse and keyboard as if you were sitting at it.</li>
+    <li>Use computer use, where Claude drives the machine's screen for you.</li>
+  </ul>
+  <p>Inside the machine you can do anything you would on a normal Windows computer: open Claude Desktop, run commands, or fix a file by hand. Your changes stay on that machine's branch.</p>
+</section>
+
+<section>
+  <h2>Save points and undo</h2>
+  <p>A save point, also called a checkpoint, is a snapshot of a machine at one moment. It lets you go back later if something goes wrong.</p>
+  <ul>
+    <li>Make a checkpoint of a machine before a risky change. Later you can go back to that checkpoint and the machine returns to exactly how it was.</li>
+    <li>Delete a machine when you no longer need it. ClaudeVM asks you to confirm first, so you cannot remove one by accident.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Compare the results and merge</h2>
+  <p>Each machine keeps its work on its own branch. To pick a winner, you compare the branches on GitHub.</p>
+  <ol>
+    <li>Open your project on GitHub.</li>
+    <li>Look at each machine's branch, such as <code>fleet/worker-1</code> and <code>fleet/worker-2</code>. GitHub can show you what changed on each one.</li>
+    <li>Compare the branches against each other to see how the approaches differ.</li>
+    <li>Merge the branch you like into your main branch. Merging means folding that branch's changes into your main line of code.</li>
+  </ol>
+  <p>You keep the result you chose and leave the rest, or come back to another branch later if you change your mind.</p>
+</section>
+
+<section>
+  <h2>Limits and safety you should know</h2>
+  <p>Read these points before you rely on ClaudeVM. They are stated plainly so there are no surprises.</p>
+  <ul>
+    <li>You do not need an API key. ClaudeVM never asks for one.</li>
+    <li>You sign in to Claude by hand inside each machine. The app never saves, copies or reuses your Claude login.</li>
+    <li>Your GitHub access token is read from the environment when it is needed. It is never stored and never written into the project.</li>
+    <li>Running three or more machines on one subscription uses up your usage limits quickly. This is meant for personal use, not a server that runs around the clock.</li>
+    <li>Starting 15 June 2026, the background task command (<code>claude -p</code>) draws from a separate monthly allowance for this kind of automated use, not from your normal chat limit.</li>
+    <li>Each machine is walled off from your real computer, so a mistake inside it cannot harm your desktop. But a machine can still reach the internet, so treat what runs inside it with the same care as anything else online.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>If something goes wrong</h2>
+  <p>Here are common problems and what to check.</p>
+  <h3>Hyper-V is missing or will not turn on</h3>
+  <p>Windows Home does not include Hyper-V. Confirm you are on Windows Pro, Enterprise or Education. If you are on Home, use the VirtualBox fallback instead.</p>
+  <h3>The machines will not start, or virtualization is reported as off</h3>
+  <p>Open your firmware setup screen (BIOS/UEFI) and turn on virtualization, then restart. If you turned on VirtualBox while Hyper-V is also on, remember that the two cannot run at the same time. Use one and turn the other off.</p>
+  <h3>The computer is slow or runs out of memory</h3>
+  <p>Three or more Windows machines need a lot of memory and processor. Lower the memory or processors per machine, or reduce the number of machines on the Settings screen.</p>
+  <h3>The base machine will not build</h3>
+  <p>Check that the Windows install image (ISO) path is correct and the file is not damaged. Make sure the working folder is on a drive with enough free space and that you can write to it. Re-run the built-in checks on the Settings screen.</p>
+  <h3>I get stuck part way through building the base machine</h3>
+  <p>Some steps are manual. Open the checklist on the build screen and finish any step that is not marked done: install Windows, sign in to Claude Desktop, sign in to Claude Code, and turn on computer use.</p>
+  <h3>A task fails or the results do not upload</h3>
+  <p>Check the machine's logs on the Tasks screen for the error. Make sure that machine is signed in to Claude and that your GitHub access token is present in the environment, since it is read from there and never stored.</p>
+  <h3>I hit my usage limit fast</h3>
+  <p>Running several machines at once spends your allowance quickly. Run fewer machines, or send tasks less often. Remember that after 15 June 2026 the background command draws from a separate monthly allowance.</p>
+  <h3>I cannot open a machine's screen</h3>
+  <p>Use Remote Desktop (RDP) to open the machine's screen. If it does not connect, make sure the machine is running and check the network mode on the Settings screen.</p>
+</section>

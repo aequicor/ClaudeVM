@@ -44,3 +44,25 @@ bin/
 ### Mac OS ###
 .DS_Store
 /.idea/
+
+### ClaudeVM — secrets, run-state, local images (NEVER commit) ###
+# Local Claude Code working files (preview launch config, local settings)
+/.claude/
+# Per-run workflow state, logs, scratch (see WorkflowRunner / .claude-vm/state.json)
+.claude-vm/
+# Environment files that may carry GH_TOKEN and other secrets
+.env
+.env.*
+!.env.example
+# Local VM disk images and installers — large and host-specific
+*.vhd
+*.vhdx
+*.avhdx
+*.vdi
+*.iso
+*.box
+# Any accidental credential dumps
+*.pem
+*.key
+secrets.*
+credentials.*

@@ -1,0 +1,237 @@
+# ClaudeVM — declarative workflow reference
+#
+# This file documents the three workflows the orchestration engine runs. It is a
+# human- and machine-readable mirror of what `dev.claudevm.core.fleet.FleetWorkflows`
+# builds in code; the step `id`s here MUST match the canonical ids used by the code and
+# rendered in the Compose stage-tracker UI, so the docs, the engine and the UI never
+# disagree.
+#
+# Workflow model (see core/workflow/Workflow.kt):
+#   * Each stage is a `Step` with a stable `id`, a `description`, an `isSatisfied(ctx)`
+#     cheap probe, a `run(ctx)`, an optional `rollback(ctx)` and a `retryPolicy`.
+#   * Workflows are IDEMPOTENT and RESUMABLE: re-running skips every step whose
+#     `isSatisfied` already returns true, so a failed/interrupted run "fills in" only
+#     what is missing and never clobbers a manual step a human already completed.
+#   * Stages flagged `manual_handoff: true` need a human (Windows install/activation,
+#     Claude Desktop + Claude Code sign-in, computer-use toggle, destructive confirms).
+#     The engine does NOT automate around the human and does NOT loop forever: it detects
+#     completion via `isSatisfied`, otherwise surfaces a clear manual-handoff message and
+#     stops.
+#
+# Secrets note: no ANTHROPIC_API_KEY is ever used; subscription OAuth tokens are never
+# captured/stored/injected; `git` reads GH_TOKEN from the environment via a credential
+# helper at runtime; the sandbox guest admin password lives in memory only. None of these
+# appear in workflow state (.claude-vm/state.json persists only the small string
+# scratchpad in StepContext.values).
+
+version: 1
+
+workflows:
+
+  # ===========================================================================
+  # 1. Golden image — build the parent Windows VHDX every worker is cloned from.
+  #    Workflow id: "golden-image"
+  #    Runs once (re-runnable). Children attach a DIFFERENCING disk to this parent,
+  #    so the golden VHDX must be left OFF and never written to after finalize.
+  # ===========================================================================
+  - id: golden-image
+    title: Build golden Windows image
+    description: >-
+      Create and provision the single golden (parent) VHDX: a full graphical Windows
+      desktop with Claude Code, Claude Desktop, git and gh installed, that every worker
+      clones from via a Hyper-V differencing disk.
+    stages:
+      - id: preflight
+        description: >-
+          Verify the host can build a golden image: backend available (Hyper-V feature
+          enabled, or VirtualBox on Windows Home), CPU virtualization (VT-x/AMD-V) and
+          SLAT present, free disk space, and write access to the work directory.
+        manual_handoff: false
+        idempotency: >-
+          Read-only probes; safe to re-run any time. Produces a PreflightReport rather
+          than mutating the host.
+
+      - id: ensure-workdir
+        description: >-
+          Create the git-ignored work directory tree (run-state, logs, golden + worker
+          differencing disks) if it does not already exist.
+        manual_handoff: false
+        idempotency: >-
+          mkdir -p semantics: isSatisfied is true once the directories exist, so re-runs
+          are a no-op.
+
+      - id: create-golden-vm
+        description: >-
+          Create the golden VM and an empty dynamic VHDX, attach the Windows install ISO
+          and the NAT switch, and size it per the golden ResourceSpec.
+        manual_handoff: false
+        idempotency: >-
+          Satisfied when a VM with the golden name and its VHDX already exist; otherwise
+          creates them. rollback removes the half-created VM/disk on failure.
+
+      - id: install-windows
+        description: >-
+          Install and (where applicable) activate Windows in the golden VM from the
+          attached ISO, then complete OOBE to a usable interactive desktop. The human
+          drives Windows Setup in the Hyper-V console; ClaudeVM does not distribute or
+          inject any Windows license.
+        manual_handoff: true
+        idempotency: >-
+          Satisfied when the guest reaches a logon-capable Windows state; until then the
+          engine surfaces a manual-handoff message and stops (no infinite loop).
+
+      - id: wait-guest-ready
+        description: >-
+          Wait until the guest OS is responsive to PowerShell Direct (Invoke-Command
+          -VMName), confirming integration services are up and guest exec works without
+          any guest networking.
+        manual_handoff: false
+        idempotency: >-
+          A bounded poll on a cheap guest probe; returns immediately once the guest
+          already answers. Retried with backoff while booting.
+
+      - id: provision-tooling
+        description: >-
+          Inside the guest, install the toolchain the workers need: Claude Code CLI,
+          Claude Desktop, git and gh, plus the git credential helper that reads GH_TOKEN
+          from the environment at runtime. No tokens or API keys are written; the human
+          signs into Claude and GitHub by hand later, per worker.
+        manual_handoff: false
+        idempotency: >-
+          Each install probes for the tool first (version check) and skips if present, so
+          re-running repairs only what is missing.
+
+      - id: finalize-golden
+        description: >-
+          Generalize/clean the guest, shut it down cleanly, detach the ISO, and mark the
+          VHDX READY as the immutable parent for differencing children. The parent is left
+          powered off and must not be modified afterward.
+        manual_handoff: false
+        idempotency: >-
+          Satisfied when the golden VHDX is finalized and the VM is OFF; safe to re-run
+          (no-op once finalized).
+
+  # ===========================================================================
+  # 2. Worker — clone one isolated VM from the golden parent and load the project.
+  #    Workflow id: "worker-<index>"  (e.g. worker-1, worker-2, worker-3)
+  #    One instance per worker; the fleet must be >= 3 (FleetConfig.MIN_FLEET_SIZE).
+  # ===========================================================================
+  - id: worker-<index>
+    title: Create worker <index>
+    description: >-
+      Provision worker <index>: a differencing-disk clone of the golden parent, booted as
+      its own isolated Windows desktop, with the target project checked out on its own
+      branch fleet/worker-<index>.
+    instances: >-
+      One per worker; <index> is the 1-based WorkerId. workflow id = "worker-<index>".
+    stages:
+      - id: create-diff-disk
+        description: >-
+          Create the worker's DIFFERENCING child VHDX whose parent is the golden VHDX, so
+          the clone is near-instant and space-efficient and the parent stays untouched.
+        manual_handoff: false
+        idempotency: >-
+          Satisfied when the worker's differencing disk already exists and points at the
+          golden parent; otherwise creates it. rollback deletes the orphaned child disk.
+
+      - id: create-vm
+        description: >-
+          Define the worker VM, attach its differencing disk and the NAT switch, and apply
+          the per-worker ResourceSpec (CPU/RAM) and NetworkMode.
+        manual_handoff: false
+        idempotency: >-
+          Satisfied when a VM with the worker's name exists with the disk attached;
+          otherwise creates it. rollback removes a half-created VM.
+
+      - id: start-vm
+        description: Power the worker VM on (and create the NAT switch if missing).
+        manual_handoff: false
+        idempotency: >-
+          Satisfied when powerState is RUNNING; starting an already-running VM is a no-op.
+
+      - id: wait-guest-ready
+        description: >-
+          Wait until the cloned guest answers PowerShell Direct, confirming guest exec is
+          available before any project work runs.
+        manual_handoff: false
+        idempotency: >-
+          Bounded poll on a cheap guest probe; returns immediately if already responsive.
+          Retried with backoff while booting.
+
+      - id: load-project
+        description: >-
+          Clone the target repo inside the guest (if absent), fetch the base branch, and
+          check out this worker's isolated branch fleet/worker-<index>. git uses the
+          GH_TOKEN-from-environment credential helper; no secrets are stored in the guest.
+        manual_handoff: false
+        idempotency: >-
+          Satisfied when the repo is present on branch fleet/worker-<index>; otherwise
+          clones/fetches/checks out. Re-running fast-forwards rather than re-cloning.
+
+      - id: report
+        description: >-
+          Refresh and publish this worker's runtime state (VM status, branch, RDP address)
+          to the dashboard.
+        manual_handoff: false
+        idempotency: >-
+          Pure read/refresh of live state; emits a fresh WorkerRuntime snapshot, no
+          mutation.
+
+  # ===========================================================================
+  # 3. Task — run a headless Claude Code task on one worker and (optionally) push.
+  #    Workflow id: "task-worker-<index>"
+  #    Triggered per worker by an assignment (broadcast or single). Runs the
+  #    non-interactive `claude -p "<task>"` on the user's Claude subscription.
+  # ===========================================================================
+  - id: task-worker-<index>
+    title: Run task on worker <index>
+    description: >-
+      Execute a headless coding task on worker <index> via the non-interactive
+      `claude -p "<task>"` command, then optionally commit and push the worker's branch.
+    instances: >-
+      One per targeted worker; workflow id = "task-worker-<index>".
+    notes: >-
+      LIMITS WARNING: `claude -p` currently consumes the interactive subscription limits;
+      from 2026-06-15 it draws from a SEPARATE monthly Agent SDK credit. Running >= 3
+      workers on one subscription is resource-heavy and sits near the edge of normal
+      individual use — surfaced as a warning, not a blocker.
+    stages:
+      - id: ensure-running
+        description: >-
+          Make sure the worker VM is powered on and its guest is responsive before
+          dispatching the task; start it if it is OFF/SAVED.
+        manual_handoff: false
+        idempotency: >-
+          Satisfied when the VM is RUNNING and guest exec answers; starts/boots only if
+          needed.
+
+      - id: run-claude
+        description: >-
+          Run `claude -p "<prompt>"` inside the worker (in the project working dir) on the
+          user's Claude subscription. Requires the human to have signed into Claude Code /
+          Claude Desktop by hand in this VM first; the engine never injects OAuth tokens or
+          an ANTHROPIC_API_KEY. computer-use, if used, is the Claude Desktop subscription
+          feature, not the API tool.
+        manual_handoff: false
+        idempotency: >-
+          NOT auto-skipped — each invocation is a fresh task run. If sign-in is missing the
+          step surfaces a manual-handoff message (sign in inside the VM) rather than
+          looping. Re-running re-executes the prompt.
+
+      - id: commit-push
+        description: >-
+          If the assignment requests it, stage the worker's changes, commit them, and push
+          branch fleet/worker-<index> using the GH_TOKEN-from-environment credential
+          helper so the result is reviewable as a PR/compare link.
+        manual_handoff: false
+        idempotency: >-
+          Satisfied when there is nothing to commit and the branch is already pushed;
+          otherwise commits/pushes. Re-running a clean tree is a no-op.
+
+      - id: report
+        description: >-
+          Capture the resulting last commit (hash, message, pushed state, compare/PR URL)
+          and publish the updated worker state to the Results dashboard.
+        manual_handoff: false
+        idempotency: >-
+          Pure read/refresh of git + VM state; emits a fresh snapshot, no mutation.

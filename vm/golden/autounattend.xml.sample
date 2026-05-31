@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+================================================================================
+ ClaudeVM - SAMPLE unattended Windows Setup answer file (autounattend.xml.sample)
+================================================================================
+ PURPOSE
+   Drive a hands-off Windows install for the GOLDEN Hyper-V VM so the Kotlin
+   "install-windows" step needs minimal human interaction. It:
+     * creates a LOCAL ADMINISTRATOR account named "claude"
+     * enables Remote Desktop (RDP) and opens its firewall rule
+     * leaves the VM in a state where PowerShell Direct works (Gen2 VM), so the
+       "provision-tooling" step can run vm/provision/setup.ps1 over the VMBus
+
+ HOW TO USE
+   1. Copy this file and rename the copy to exactly:  autounattend.xml
+   2. Replace EVERY placeholder marked  <<< REPLACE >>>  below.
+   3. Put autounattend.xml at the ROOT of removable media attached to the VM
+      (Windows Setup auto-detects "autounattend.xml" on removable drives).
+   4. Boot the golden VM from the Windows ISO; Setup consumes the answer file.
+
+ IMPORTANT SECURITY / ToS NOTES
+   * The "claude" account password here is a CLEARLY-MARKED PLACEHOLDER, NOT a
+     real secret. It is a THROWAWAY SANDBOX credential for an isolated VM -
+     it is NEVER a Claude or GitHub credential. Replace it with your own
+     throwaway value and keep it OUT of source control. The orchestrator holds
+     the real value IN MEMORY ONLY; it is never logged or persisted.
+   * This file contains NO Claude OAuth token and NO ANTHROPIC_API_KEY, and it
+     must NEVER contain one. The human signs into Claude Desktop and Claude Code
+     BY HAND inside the VM after install; that login is never automated.
+   * This tool does NOT distribute Windows licenses. Provide your own product
+     key (see the <<< REPLACE: product key >>> placeholder) and activate
+     Windows yourself, or remove the ProductKey element to be prompted.
+
+ ARCHITECTURE / EDITION
+   * Tailored for a Generation 2 (UEFI/GPT) Hyper-V VM, which is REQUIRED for
+     PowerShell Direct. The disk layout below is the standard UEFI layout
+     (System / MSR / Windows). Adjust if you use BIOS/Gen1 (not recommended).
+   * processorArchitecture is "amd64". Change to "arm64" only for ARM media.
+================================================================================
+-->
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+
+  <!-- =====================================================================
+       PASS 1: windowsPE
+       Runs inside the Setup boot environment: pick language, accept EULA,
+       partition the disk (UEFI layout), and select the image to install.
+       ===================================================================== -->
+  <settings pass="windowsPE">
+
+    <!-- Setup UI language / locale. Change for non-US installs. -->
+    <component name="Microsoft-Windows-International-Core-WinPE"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <!-- <<< REPLACE if not en-US (e.g. en-GB, de-DE) >>> -->
+      <SetupUILanguage>
+        <UILanguage>en-US</UILanguage>
+      </SetupUILanguage>
+      <InputLocale>en-US</InputLocale>
+      <SystemLocale>en-US</SystemLocale>
+      <UILanguage>en-US</UILanguage>
+      <UserLocale>en-US</UserLocale>
+    </component>
+
+    <component name="Microsoft-Windows-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+
+      <!-- Accept the Windows license so Setup does not stop to ask. -->
+      <UserData>
+        <AcceptEula>true</AcceptEula>
+        <!-- Cosmetic registration info; safe to leave as-is. -->
+        <FullName>ClaudeVM</FullName>
+        <Organization>ClaudeVM</Organization>
+        <!--
+          PRODUCT KEY:
+          - To install a specific edition unattended, put your key in <Key>.
+          - To be prompted for a key during Setup, DELETE this <ProductKey>
+            block entirely.
+          - This tool does NOT provide keys; use your own license.
+        -->
+        <ProductKey>
+          <!-- <<< REPLACE: your Windows product key, or delete this block >>> -->
+          <Key>XXXXX-XXXXX-XXXXX-XXXXX-XXXXX</Key>
+          <WillShowUI>OnError</WillShowUI>
+        </ProductKey>
+      </UserData>
+
+      <!--
+        DISK PARTITIONING - standard UEFI/GPT layout for a Gen2 VM.
+        WARNING: WillWipeDisk=true ERASES Disk 0. That is correct for a fresh
+        golden VHDX, but make sure DiskID 0 is the intended (empty) disk.
+      -->
+      <DiskConfiguration>
+        <Disk wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <DiskID>0</DiskID>
+          <WillWipeDisk>true</WillWipeDisk>
+          <CreatePartitions>
+            <!-- EFI System Partition (FAT32, 260 MB). -->
+            <CreatePartition wcm:action="add">
+              <Order>1</Order>
+              <Type>EFI</Type>
+              <Size>260</Size>
+            </CreatePartition>
+            <!-- Microsoft Reserved Partition (MSR, 16 MB). -->
+            <CreatePartition wcm:action="add">
+              <Order>2</Order>
+              <Type>MSR</Type>
+              <Size>16</Size>
+            </CreatePartition>
+            <!-- Windows partition: the rest of the disk. -->
+            <CreatePartition wcm:action="add">
+              <Order>3</Order>
+              <Type>Primary</Type>
+              <Extend>true</Extend>
+            </CreatePartition>
+          </CreatePartitions>
+          <ModifyPartitions>
+            <ModifyPartition wcm:action="add">
+              <Order>1</Order>
+              <PartitionID>1</PartitionID>
+              <Format>FAT32</Format>
+              <Label>System</Label>
+            </ModifyPartition>
+            <ModifyPartition wcm:action="add">
+              <Order>2</Order>
+              <PartitionID>2</PartitionID>
+            </ModifyPartition>
+            <ModifyPartition wcm:action="add">
+              <Order>3</Order>
+              <PartitionID>3</PartitionID>
+              <Format>NTFS</Format>
+              <Label>Windows</Label>
+              <Letter>C</Letter>
+            </ModifyPartition>
+          </ModifyPartitions>
+        </Disk>
+      </DiskConfiguration>
+
+      <!--
+        WHICH IMAGE TO INSTALL.
+        The InstallFrom/MetaData below selects the edition by name. It MUST
+        match an edition present in your install.wim (run
+        `Get-WindowsImage -ImagePath X:\sources\install.wim` to list names).
+      -->
+      <ImageInstall>
+        <OSImage>
+          <InstallFrom>
+            <MetaData wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+              <Key>/IMAGE/NAME</Key>
+              <!-- <<< REPLACE with your edition name, e.g.
+                   "Windows 11 Pro" or "Windows 11 Enterprise" >>> -->
+              <Value>Windows 11 Pro</Value>
+            </MetaData>
+          </InstallFrom>
+          <InstallToAvailablePartition>false</InstallToAvailablePartition>
+          <InstallTo>
+            <DiskID>0</DiskID>
+            <!-- PartitionID 3 = the NTFS Windows partition created above. -->
+            <PartitionID>3</PartitionID>
+          </InstallTo>
+        </OSImage>
+      </ImageInstall>
+    </component>
+  </settings>
+
+  <!-- =====================================================================
+       PASS 2: specialize
+       Runs after the image is laid down, before OOBE: set computer name and
+       turn ON Remote Desktop (service + firewall).
+       ===================================================================== -->
+  <settings pass="specialize">
+
+    <component name="Microsoft-Windows-Shell-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <!-- "*" => Windows generates a random computer name. Replace with a
+           fixed name if you prefer (e.g. CLAUDEVM-GOLDEN). -->
+      <ComputerName>*</ComputerName>
+      <!-- <<< OPTIONAL REPLACE: time zone, e.g. "Pacific Standard Time" >>> -->
+      <TimeZone>UTC</TimeZone>
+    </component>
+
+    <!-- Allow inbound Remote Desktop connections. -->
+    <component name="Microsoft-Windows-TerminalServices-LocalSessionManager"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <!-- fDenyTSConnections=false => RDP is ENABLED. -->
+      <fDenyTSConnections>false</fDenyTSConnections>
+    </component>
+
+    <!-- Require Network Level Authentication for RDP (more secure). -->
+    <component name="Microsoft-Windows-TerminalServices-RDP-WinStationExtensions"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <UserAuthentication>1</UserAuthentication>
+      <SecurityLayer>2</SecurityLayer>
+    </component>
+
+    <!-- Open the built-in "Remote Desktop" firewall group so RDP is reachable. -->
+    <component name="Networking-MPSSVC-Svc"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <FirewallGroups>
+        <FirewallGroup wcm:action="add" wcm:keyValue="RemoteDesktop"
+                       xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Active>true</Active>
+          <Group>Remote Desktop</Group>
+          <Profile>all</Profile>
+        </FirewallGroup>
+      </FirewallGroups>
+    </component>
+  </settings>
+
+  <!-- =====================================================================
+       PASS 3: oobeSystem
+       Runs at first boot: skip the OOBE wizard, create the local admin
+       "claude", auto-logon once, and run a FirstLogonCommand that makes the
+       VM ready for PowerShell Direct provisioning.
+       ===================================================================== -->
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-Shell-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+
+      <!-- Skip all the interactive OOBE pages so install is hands-off. -->
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+        <NetworkLocation>Work</NetworkLocation>
+      </OOBE>
+
+      <!--
+        LOCAL ADMINISTRATOR ACCOUNT "claude".
+        SECURITY: this password is a CLEARLY-MARKED PLACEHOLDER and a THROWAWAY
+        SANDBOX credential - NOT a real secret and NOT a Claude/GitHub
+        credential. Replace it and do NOT commit your real value.
+        (PlainText=true is used for clarity in this sample; you may instead
+        supply a base64-encoded value in the AdministratorPassword/Password
+        elements. Either way the value lives only in your private copy and in
+        host memory at runtime.)
+      -->
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add"
+                        xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+            <Name>claude</Name>
+            <Group>Administrators</Group>
+            <DisplayName>ClaudeVM Sandbox Admin</DisplayName>
+            <Description>Throwaway local admin for an isolated ClaudeVM worker</Description>
+            <Password>
+              <!-- <<< REPLACE: throwaway sandbox password (placeholder!) >>> -->
+              <Value>CHANGE-ME-throwaway-Sandbox-Pass1!</Value>
+              <PlainText>true</PlainText>
+            </Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+
+      <!--
+        AUTO-LOGON ONCE so the desktop comes up unattended and FirstLogon
+        commands run. Use the SAME placeholder password as above.
+        LogonCount=1 means it auto-logs-on a single time, then stops.
+      -->
+      <AutoLogon>
+        <Enabled>true</Enabled>
+        <Username>claude</Username>
+        <LogonCount>1</LogonCount>
+        <Password>
+          <!-- <<< REPLACE: must match the "claude" password above >>> -->
+          <Value>CHANGE-ME-throwaway-Sandbox-Pass1!</Value>
+          <PlainText>true</PlainText>
+        </Password>
+      </AutoLogon>
+
+      <!--
+        FIRST-LOGON COMMANDS.
+        PowerShell Direct itself needs no in-guest setup beyond the guest being
+        up with Integration Services (default on Hyper-V). These commands make
+        the box friendlier for the "provision-tooling" handoff:
+          1. Allow local script execution (so setup.ps1 can run if launched
+             interactively; the workflow normally invokes it over PS Direct).
+          2. Ensure WinRM is enabled (handy for diagnostics; PS Direct does NOT
+             require it, but it is convenient and harmless on an isolated VM).
+        These do NOT install Claude tooling and do NOT sign anyone in - that is
+        the job of setup.ps1 and the human, respectively.
+      -->
+      <FirstLogonCommands>
+        <SynchronousCommand wcm:action="add"
+                            xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>1</Order>
+          <Description>Allow local PowerShell scripts</Description>
+          <CommandLine>powershell.exe -NoProfile -Command "Set-ExecutionPolicy -Scope LocalMachine -ExecutionPolicy RemoteSigned -Force"</CommandLine>
+        </SynchronousCommand>
+        <SynchronousCommand wcm:action="add"
+                            xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>2</Order>
+          <Description>Enable WinRM (diagnostics; PowerShell Direct itself does not need it)</Description>
+          <CommandLine>powershell.exe -NoProfile -Command "Enable-PSRemoting -Force -SkipNetworkProfileCheck"</CommandLine>
+        </SynchronousCommand>
+      </FirstLogonCommands>
+
+      <!-- Cosmetic registration info, applied to the installed OS. -->
+      <RegisteredOwner>ClaudeVM</RegisteredOwner>
+      <RegisteredOrganization>ClaudeVM</RegisteredOrganization>
+    </component>
+
+    <component name="Microsoft-Windows-International-Core"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35"
+               language="neutral" versionScope="nonSxS">
+      <!-- <<< REPLACE if not en-US >>> -->
+      <InputLocale>en-US</InputLocale>
+      <SystemLocale>en-US</SystemLocale>
+      <UILanguage>en-US</UILanguage>
+      <UserLocale>en-US</UserLocale>
+    </component>
+  </settings>
+
+</unattend>

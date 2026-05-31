@@ -42,7 +42,11 @@ compose.desktop {
             // Primary platform is Windows -> .msi and .exe. Dmg/Deb kept for dev convenience.
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "ClaudeVM"
-            packageVersion = "1.0.0"
+            // Driven by the release workflow from the git tag (-Pclaudevm.packageVersion=1.2.3);
+            // falls back to a stable default for local/dev builds. jpackage requires MAJOR.MINOR.PATCH.
+            packageVersion = (project.findProperty("claudevm.packageVersion") as? String)
+                ?.takeIf { it.isNotBlank() }
+                ?: "1.0.0"
             description = "Fleet manager for isolated Claude worker VMs (Hyper-V)"
             vendor = "ClaudeVM"
 

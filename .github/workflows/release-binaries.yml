@@ -1,0 +1,125 @@
+# Builds the Windows installers (.msi and .exe) and publishes them to a GitHub Release.
+#
+# Two ways to run it:
+#   * Push a version tag like v1.2.3  -> builds the installers and attaches them to a GitHub
+#     Release for that tag (release notes are generated automatically). This is how you ship.
+#   * Run it by hand from the Actions tab (workflow_dispatch) -> builds the installers and
+#     uploads them as downloadable run artifacts WITHOUT creating a Release. Handy for a test
+#     build. You may type a version, or leave it blank to use the build default.
+name: Release Windows binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Installer version as MAJOR.MINOR.PATCH (optional; blank uses the build default)."
+        required: false
+        default: ""
+
+# The publish step creates/updates Releases and uploads assets, which needs write access.
+permissions:
+  contents: write
+
+# Don't run two releases for the same ref at once; let an in-flight one finish rather than cancel.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    # Windows installers (.msi/.exe) are produced by jpackage, which must run on Windows.
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Package with Temurin 25 to match the project's toolchain (see README; the code compiles to
+      # Java 21 bytecode but is developed on JDK 25). The JetBrains Runtime the README mentions is
+      # only needed for the `:app:run` dev loop — jpackage packaging works with a standard JDK, and
+      # jpackage itself ships inside the JDK.
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      # Caches Gradle between runs and validates the committed gradle-wrapper.jar against known
+      # Gradle checksums (a supply-chain safety check). We still invoke the wrapper ourselves below.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Work out the installer version. On a tag push, v1.2.3 -> 1.2.3. On a manual run, use the
+      # input (may be blank). jpackage requires the MSI version to be MAJOR.MINOR.PATCH, so reject
+      # anything else up front with a clear message instead of failing deep inside the build.
+      - name: Determine version
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="${REF_NAME#v}"      # strip the leading "v" from the tag
+          else
+            version="$INPUT_VERSION"
+          fi
+          if [ -n "$version" ] && ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version '$version' is not MAJOR.MINOR.PATCH. Tag releases as vX.Y.Z (e.g. v1.2.3)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$version" ]; then
+            echo "gradle_arg=-Pclaudevm.packageVersion=$version" >> "$GITHUB_OUTPUT"
+          else
+            echo "gradle_arg=" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Installer version: ${version:-<build default>}"
+
+      # Build the .msi and .exe. jpackage uses the WiX Toolset (v3) bundled on the windows-latest
+      # runner image to assemble the Windows installers. The version arg is empty for default builds.
+      - name: Package Windows installers
+        shell: pwsh
+        run: |
+          $gradleArgs = @(':app:packageMsi', ':app:packageExe', '--stacktrace')
+          $verArg = '${{ steps.version.outputs.gradle_arg }}'
+          if ($verArg) { $gradleArgs += $verArg }
+          .\gradlew.bat @gradleArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Keep the installers on the run itself, so manual/test builds are downloadable even when no
+      # Release is created.
+      - name: Upload installers as run artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: claudevm-windows-installers
+          path: |
+            app/build/compose/binaries/main/msi/*.msi
+            app/build/compose/binaries/main/exe/*.exe
+          if-no-files-found: error
+
+      # Only when a version tag was pushed: create (or update, on a re-run) the Release for that tag
+      # and attach the installers. Uses the built-in GITHUB_TOKEN via the gh CLI.
+      - name: Publish GitHub Release
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(app/build/compose/binaries/main/msi/*.msi app/build/compose/binaries/main/exe/*.exe)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No installers were produced."
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --title "ClaudeVM $VERSION" --generate-notes
+          fi
